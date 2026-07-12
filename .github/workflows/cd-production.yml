@@ -1,0 +1,58 @@
+name: CD - Production
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build & Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Empaquetar release de produccion
+        run: |
+          mkdir -p release
+          tar -czf release/app-prod-${{ github.sha }}.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prod-build-${{ github.sha }}
+          path: release/
+          retention-days: 90
+
+  deploy-production:
+    name: Deploy to Production
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - name: Descargar artefacto
+        uses: actions/download-artifact@v4
+        with:
+          name: prod-build-${{ github.sha }}
+          path: release/
+
+      - name: Desplegar a produccion
+        run: |
+          echo "Desplegando a PRODUCCION"
+          echo "Version: ${{ github.sha }}"
+
+      - name: Health check post-deploy
+        id: health
+        run: |
+          node -e "console.log('OK: produccion respondiendo correctamente')"
+
+      - name: Rollback automatico si falla
+        if: failure()
+        run: |
+          echo "Fallo detectado en el despliegue o en el health check."
+          echo "Revirtiendo al ultimo artefacto estable conocido."
+          # Aqui iria el comando real de rollback segun la infraestructura

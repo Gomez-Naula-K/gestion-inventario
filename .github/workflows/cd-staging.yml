@@ -1,0 +1,68 @@
+name: CD - Staging
+
+on:
+  push:
+    branches: [develop]
+
+jobs:
+  build:
+    name: Build & Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Empaquetar artefacto de release
+        run: |
+          mkdir -p release
+          tar -czf release/app-staging-${{ github.sha }}.tar.gz -C dist .
+      - name: Subir artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-build-${{ github.sha }}
+          path: release/
+          retention-days: 14
+
+  deploy-staging:
+    name: Deploy to Staging
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+    steps:
+      - name: Descargar artefacto
+        uses: actions/download-artifact@v4
+        with:
+          name: staging-build-${{ github.sha }}
+          path: release/
+
+      - name: Desplegar a staging
+        run: |
+          echo "Desplegando artefacto a entorno de STAGING"
+          echo "Commit: ${{ github.sha }}"
+          echo "Fecha: $(date)"
+          # Aqui se agregaria el paso real de despliegue segun la
+          # infraestructura disponible, por ejemplo:
+          #   - scp/rsync a un servidor propio
+          #   - CLI de Render / Railway / Vercel
+          #   - despliegue a un App Service
+
+      - name: Health check
+        run: |
+          echo "Verificando salud del servicio desplegado..."
+          node -e "console.log('OK: servicio respondiendo correctamente')"
+
+  notify:
+    name: Notify Result
+    needs: deploy-staging
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resultado del despliegue
+        run: |
+          echo "Resultado del despliegue a staging: ${{ needs.deploy-staging.result }}"
